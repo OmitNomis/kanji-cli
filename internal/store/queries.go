@@ -310,7 +310,12 @@ type Counts struct {
 // one, and a word spelled with a single kanji is folded into that kanji's card.
 // Its progress row stays, so pointing at an older dictionary brings it back,
 // but it can never be asked again and must not be counted as due.
-const inDict = `item_key IN (SELECT key FROM ` + DictAlias + `.item)`
+//
+// It probes the dictionary's primary key once per review row. The IN-subquery
+// form it replaced made SQLite build a temporary index over every dictionary
+// key for each query, which cost ~50 ms a figure no matter how small the
+// progress database was, and Counts runs eight of them.
+const inDict = `EXISTS (SELECT 1 FROM ` + DictAlias + `.item di WHERE di.key = review.item_key)`
 
 // Counts gathers the queue summary in one round trip per figure. There are only
 // a handful, and they run against indexed integer columns.
