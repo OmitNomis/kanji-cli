@@ -4,15 +4,7 @@ A terminal kanji SRS that makes you **type** the reading. No multiple choice,
 no self-grading, no "did you get that right?" — you either produce the kana or
 you do not.
 
-```
-  ── 14/60 · word · learning ──────────────────────────────── 312 left
-
-        写 真
-
-  > shashin
-    ✓  しゃしん   photograph; photo; picture
-       learning → familiar · back in 8h
-```
+![A review session: typing readings in romaji, one miss and its retype, then the session summary](docs/demo.gif)
 
 Target hardware is deliberately modest, and it is where this actually runs: an
 Intel Atom N280 at 1.66 GHz with 988 MB of DDR2. So the whole thing is Go with
