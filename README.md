@@ -226,6 +226,20 @@ and what you do not.
 When you are up to speed, stop passing `-ahead` or `-cram` and the clock comes
 back.
 
+### Compounds only
+
+Reading a kanji on its own is not the same as reading the words built from it.
+If the characters are going fine and the compounds are the backlog, `-words`
+leaves the kanji out: no kanji reviews (they wait for the next ordinary
+session, nothing is lost) and no new kanji, only compounds, due and new. It
+works with the other modes.
+
+```sh
+kanji -words                    # today's compound reviews and new compounds
+kanji -ahead -words             # the same without waiting for due times
+kanji -cram -words              # every compound in the queue
+```
+
 ### Leeches
 
 A card forgotten eight times is a *leech*: it keeps dropping back down the
@@ -313,6 +327,7 @@ Useful flags:
 | `-ahead` | off | also ask what comes due within a day, and spend the whole new-item budget now |
 | `-leeches` | off | review only the leeches, whenever they are due |
 | `-cram` | off | ignore due times, and spend the whole new-item budget now |
+| `-words` | off | compounds only: kanji reviews wait, no new kanji; works with `-ahead`, `-cram`, `-leeches` |
 | `-width` | auto | columns to lay out for; measured from the terminal, capped at 100 |
 | `-dict`, `-progress` | | database locations |
 
@@ -398,6 +413,7 @@ copy of the rules to get out of step.
 | `/review` | start or resume a session |
 | `/ahead` | a normal-sized session that does not wait for due times |
 | `/cram` | ignore due times and work through the queue now |
+| `/words` | compounds only, no kanji; `/words ahead` and `/words cram` too |
 | `/reveal` | show the reading, graded as wrong |
 | `/skip` | skip without grading |
 | `/undo` | take back a wrong answer, until the next card is answered |

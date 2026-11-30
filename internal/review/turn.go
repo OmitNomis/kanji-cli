@@ -33,6 +33,10 @@ const (
 	// CmdLeeches lists the leeches, or with "review" opens a session of
 	// them. Either way it is the front-end's to act on, like the three above.
 	CmdLeeches
+
+	// CmdWords opens a session of compounds only. Its text names the pace:
+	// empty for an ordinary session, or "ahead" or "cram".
+	CmdWords
 )
 
 // Command is a classified line: a kind, and the text that goes with it.
@@ -102,6 +106,8 @@ func ParseCommand(line, prefix string) Command {
 		return Command{Kind: CmdCram}
 	case "leeches", "leech":
 		return Command{Kind: CmdLeeches, Text: strings.TrimSpace(arg)}
+	case "words", "word", "compounds", "w":
+		return Command{Kind: CmdWords, Text: strings.ToLower(strings.TrimSpace(arg))}
 	default:
 		return Command{Kind: CmdHelp}
 	}

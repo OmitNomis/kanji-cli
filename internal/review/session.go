@@ -34,6 +34,11 @@ type Config struct {
 	// Pace is how much of the clock a session ignores. See Pace.
 	Pace Pace
 
+	// WordsOnly leaves kanji out of the session: only compounds are asked,
+	// and no new kanji are introduced. Kanji reviews are not lost, they wait
+	// for the next ordinary session. It combines with any Pace.
+	WordsOnly bool
+
 	// AheadWindow and AheadReviews bound an Ahead session: cards coming due
 	// within the window, at most this many of them.
 	AheadWindow  time.Duration
@@ -197,17 +202,37 @@ func Begin(ctx context.Context, st *store.Store, sched srs.Scheduler, cfg Config
 // waiting is the review half of the queue: what has come round, what is
 // coming round soon when reviewing ahead, or everything when cramming.
 func (s *Session) waiting(ctx context.Context, now time.Time) ([]store.Card, error) {
+	due, scheduled := s.store.Due, s.store.Scheduled
+	if s.cfg.WordsOnly {
+		due, scheduled = s.store.DueWords, s.store.ScheduledWords
+	}
+
 	switch s.cfg.Pace {
 	case Cram:
-		return s.store.Scheduled(ctx, dueFetchLimit)
+		return scheduled(ctx, dueFetchLimit)
 	case Leeches:
-		return s.store.LeechCards(ctx, dueFetchLimit)
+		cards, err := s.store.LeechCards(ctx, dueFetchLimit)
+		if err != nil || !s.cfg.WordsOnly {
+			return cards, err
+		}
+		return wordsOf(cards), nil
 	case Ahead:
 		// Soonest first, so what is already due is never crowded out by
 		// what merely could be asked.
-		return s.store.Due(ctx, now.Add(s.cfg.AheadWindow), s.cfg.AheadReviews)
+		return due(ctx, now.Add(s.cfg.AheadWindow), s.cfg.AheadReviews)
 	}
-	return s.store.Due(ctx, now, dueFetchLimit)
+	return due(ctx, now, dueFetchLimit)
+}
+
+// wordsOf keeps the compounds and drops the kanji.
+func wordsOf(cards []store.Card) []store.Card {
+	out := cards[:0]
+	for _, c := range cards {
+		if !c.IsKanji() {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // pickNew works out how much of today's budget is left and claims that many
@@ -230,6 +255,9 @@ func (s *Session) pickNew(ctx context.Context, now time.Time) ([]store.Card, err
 	}
 
 	kanjiBudget := max(s.cfg.NewKanji-kanjiToday, 0)
+	if s.cfg.WordsOnly {
+		kanjiBudget = 0
+	}
 	wordBudget := max(s.cfg.NewWords-wordsToday, 0)
 
 	var out []store.Card

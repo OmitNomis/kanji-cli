@@ -100,6 +100,18 @@ func (s *Store) Scheduled(ctx context.Context, limit int) ([]Card, error) {
 	return s.queue(ctx, ``, []any{limit})
 }
 
+// DueWords and ScheduledWords are Due and Scheduled with the kanji left out,
+// for a session of compounds only. The filter is in the query rather than
+// applied afterwards so a limited fetch -- review ahead asks for thirty -- is
+// thirty compounds and not thirty cards of which some are thrown away.
+func (s *Store) DueWords(ctx context.Context, now time.Time, limit int) ([]Card, error) {
+	return s.queue(ctx, `WHERE r.due_at <= ? AND i.kind = 'word'`, []any{now.Unix(), limit})
+}
+
+func (s *Store) ScheduledWords(ctx context.Context, limit int) ([]Card, error) {
+	return s.queue(ctx, `WHERE i.kind = 'word'`, []any{limit})
+}
+
 // queue runs the card projection with a caller-supplied filter. The ORDER BY is
 // shared on purpose: due first, then teaching order, so a cram pass sees the
 // same sequence a normal session would once everything has come round.

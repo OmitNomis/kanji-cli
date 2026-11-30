@@ -61,6 +61,7 @@ type options struct {
 	cram     bool
 	ahead    bool
 	leeches  bool
+	words    bool
 
 	width int
 	color bool
@@ -79,6 +80,7 @@ func run(args []string) error {
 	fs.IntVar(&o.gate, "gate", 1, "level a kanji must reach before its compounds are introduced")
 	fs.BoolVar(&o.ahead, "ahead", false, "review what comes due in the next day as well, and take the whole new-item budget this session")
 	fs.BoolVar(&o.leeches, "leeches", false, "review only the leeches, the items forgotten too often, whenever they are due")
+	fs.BoolVar(&o.words, "words", false, "compounds only: leave kanji reviews for later and introduce no new kanji (works with -ahead, -cram and -leeches)")
 	fs.BoolVar(&o.cram, "cram", false, "ignore due times: ask everything in the queue now, and take the whole new-item budget this session")
 	fs.IntVar(&o.width, "width", 0, "columns to lay out for (0 measures the terminal)")
 	fs.BoolVar(&o.color, "color", false, "force colour even when output is redirected")
@@ -478,6 +480,7 @@ func (a *app) config() (review.Config, error) {
 	cfg.MaxCards = a.opts.maxCards
 	cfg.Selection.WordTier = a.opts.tier
 	cfg.Selection.GateLevel = a.opts.gate
+	cfg.WordsOnly = a.opts.words
 	switch {
 	case a.opts.leeches:
 		cfg.Pace = review.Leeches

@@ -212,9 +212,10 @@ func (o options) config() (review.Config, error) {
 // fresh session, which re-reads what is due and carries on -- which is why the
 // queue is not serialised anywhere.
 type chat struct {
-	turn *review.Turn
-	pace review.Pace
-	seen time.Time
+	turn  *review.Turn
+	pace  review.Pace
+	words bool
+	seen  time.Time
 }
 
 type bot struct {
@@ -327,21 +328,31 @@ func (b *bot) dispatch(ctx context.Context, id int64, text string) error {
 	// card in front of it.
 	switch cmd.Kind {
 	case review.CmdReview:
-		return b.begin(ctx, id, review.Normal, now)
+		return b.begin(ctx, id, review.Normal, false, now)
 	case review.CmdAhead:
-		return b.begin(ctx, id, review.Ahead, now)
+		return b.begin(ctx, id, review.Ahead, false, now)
 	case review.CmdCram:
-		return b.begin(ctx, id, review.Cram, now)
+		return b.begin(ctx, id, review.Cram, false, now)
 	case review.CmdLeeches:
 		// A list mid-session costs nothing; the card is still there after.
 		if strings.EqualFold(cmd.Text, "review") {
-			return b.begin(ctx, id, review.Leeches, now)
+			return b.begin(ctx, id, review.Leeches, false, now)
 		}
 		list, err := b.store.Leeches(ctx)
 		if err != nil {
 			return err
 		}
 		return b.send(ctx, id, telegram.Leeches(list))
+	case review.CmdWords:
+		switch cmd.Text {
+		case "", "review":
+			return b.begin(ctx, id, review.Normal, true, now)
+		case "ahead", "quick", "fast":
+			return b.begin(ctx, id, review.Ahead, true, now)
+		case "cram", "catchup":
+			return b.begin(ctx, id, review.Cram, true, now)
+		}
+		return b.send(ctx, id, "/words, /words ahead or /words cram")
 	}
 
 	c := b.chats[id]
@@ -373,8 +384,8 @@ func (b *bot) dispatch(ctx context.Context, id int64, text string) error {
 }
 
 // begin opens a session, or re-asks the current card when one is already open.
-func (b *bot) begin(ctx context.Context, id int64, pace review.Pace, now time.Time) error {
-	if c := b.chats[id]; c != nil && c.pace == pace {
+func (b *bot) begin(ctx context.Context, id int64, pace review.Pace, words bool, now time.Time) error {
+	if c := b.chats[id]; c != nil && c.pace == pace && c.words == words {
 		if _, ok := c.turn.Card(); ok {
 			c.seen = now
 			return b.send(ctx, id, b.prompt(c))
@@ -388,6 +399,7 @@ func (b *bot) begin(ctx context.Context, id int64, pace review.Pace, now time.Ti
 
 	cfg := b.cfg
 	cfg.Pace = pace
+	cfg.WordsOnly = words
 	sess, err := review.Begin(ctx, b.store, b.sched, cfg, now)
 	if err != nil {
 		return err
@@ -410,9 +422,9 @@ func (b *bot) begin(ctx context.Context, id int64, pace review.Pace, now time.Ti
 		return b.send(ctx, id, telegram.NothingDue(nextDue, hasNext, now))
 	}
 
-	c := &chat{turn: review.NewTurn(sess, now), pace: pace, seen: now}
+	c := &chat{turn: review.NewTurn(sess, now), pace: pace, words: words, seen: now}
 	b.chats[id] = c
-	return b.send(ctx, id, telegram.Join(telegram.Banner(counts, pace), b.prompt(c)))
+	return b.send(ctx, id, telegram.Join(telegram.Banner(counts, pace, words), b.prompt(c)))
 }
 
 // submit hands one line to the turn and sends what came of it.

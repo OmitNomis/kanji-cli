@@ -187,7 +187,7 @@ func NoEntry(target string) string {
 }
 
 // Banner opens a session with where the queue stands.
-func Banner(c store.Counts, pace review.Pace) string {
+func Banner(c store.Counts, pace review.Pace, words bool) string {
 	label := "🎴 <b>review</b>"
 	switch pace {
 	case review.Ahead:
@@ -196,6 +196,9 @@ func Banner(c store.Counts, pace review.Pace) string {
 		label = "⚡ <b>cram</b> · due times ignored"
 	case review.Leeches:
 		label = "🐛 <b>leeches</b> · only what you keep forgetting"
+	}
+	if words {
+		label += "\n📖 compounds only · kanji wait for the next /review"
 	}
 	return fmt.Sprintf("%s\n🔔 %s due · 📚 %s in progress · 🔥 %s burned",
 		label, ui.Count(c.Due), ui.Count(c.InProgress), ui.Count(c.Burned))
@@ -327,6 +330,7 @@ func Help() string {
 		"🔍 /info 国境 — an entry and the compounds that use it",
 		"📊 /stats — progress",
 		"🐛 /leeches — what you keep forgetting, and what you type instead; /leeches review to drill it",
+		"📖 /words — compounds only, no kanji cards and no new kanji; /words ahead and /words cram work too",
 		"⏹ /stop — end the session",
 		"",
 		"In /ahead and /cram, new cards come without their reading. Read one right and it skips straight to known, back in a week, and the next new card takes its place.",
@@ -413,6 +417,7 @@ func Commands() []BotCommand {
 		{"info", "look up a kanji or word: /info 国境"},
 		{"stats", "progress"},
 		{"leeches", "what you keep forgetting; /leeches review to drill it"},
+		{"words", "compounds only, no kanji; /words ahead or /words cram"},
 		{"stop", "end the session"},
 		{"help", "what the bot understands"},
 	}
