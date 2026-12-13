@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/OmitNomis/cli-kanji/internal/kana"
 	"github.com/OmitNomis/cli-kanji/internal/srs"
@@ -152,3 +153,66 @@ func (s *Store) KnownWithKanji(ctx context.Context, it Item, limit int) ([]Item,
 // knownLevel is the level from which an item counts as known well enough to
 // lean on: familiar, a day or more between sightings.
 const knownLevel = 3
+
+// ActiveSince is the start of the oldest of the last days answers were given
+// on, counting only days with at least one answer, as local midnight in loc.
+// Days skipped do not use up the window, so a week off does not empty it. ok
+// is false when nothing has ever been answered.
+func (s *Store) ActiveSince(ctx context.Context, days int, loc *time.Location) (since time.Time, ok bool, err error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT at FROM answer_log ORDER BY at DESC`)
+	if err != nil {
+		return time.Time{}, false, fmt.Errorf("active days: %w", err)
+	}
+	defer rows.Close()
+
+	var last string
+	seen := 0
+	for rows.Next() {
+		var at int64
+		if err := rows.Scan(&at); err != nil {
+			return time.Time{}, false, err
+		}
+		t := time.Unix(at, 0).In(loc)
+		day := t.Format(time.DateOnly)
+		if day == last {
+			continue
+		}
+		if seen == days {
+			break
+		}
+		seen++
+		last = day
+		y, m, d := t.Date()
+		since = time.Date(y, m, d, 0, 0, 0, 0, loc)
+	}
+	return since, seen > 0, rows.Err()
+}
+
+// MissedSince returns, as cards, the items answered wrong (a reveal included)
+// at or after since: the most often missed first, then the most recently.
+// A negative limit means all of them.
+func (s *Store) MissedSince(ctx context.Context, since time.Time, limit int) ([]Card, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+itemColumns+`, `+reviewColumns+`
+		FROM (SELECT item_key, count(*) AS n, max(at) AS last
+		      FROM answer_log WHERE correct = 0 AND at >= ?
+		      GROUP BY item_key) m
+		JOIN review r ON r.item_key = m.item_key
+		JOIN `+DictAlias+`.item i ON i.key = r.item_key
+		ORDER BY m.n DESC, m.last DESC
+		LIMIT ?`, since.Unix(), limit)
+	if err != nil {
+		return nil, fmt.Errorf("query misses: %w", err)
+	}
+	defer rows.Close()
+
+	var out []Card
+	for rows.Next() {
+		var c Card
+		if err := scanCard(rows, &c); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}

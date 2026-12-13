@@ -34,6 +34,10 @@ const (
 	// them. Either way it is the front-end's to act on, like the three above.
 	CmdLeeches
 
+	// CmdMisses opens a quiz on recent mistakes that saves nothing. With
+	// "words" it leaves the kanji out. The front-end acts on it.
+	CmdMisses
+
 	// CmdWords opens a session of compounds only. Its text names the pace:
 	// empty for an ordinary session, or "ahead" or "cram".
 	CmdWords
@@ -106,6 +110,8 @@ func ParseCommand(line, prefix string) Command {
 		return Command{Kind: CmdCram}
 	case "leeches", "leech":
 		return Command{Kind: CmdLeeches, Text: strings.TrimSpace(arg)}
+	case "misses", "miss", "mistakes", "quiz":
+		return Command{Kind: CmdMisses, Text: strings.ToLower(strings.TrimSpace(arg))}
 	case "words", "word", "compounds", "w":
 		return Command{Kind: CmdWords, Text: strings.ToLower(strings.TrimSpace(arg))}
 	default:
@@ -227,7 +233,7 @@ func (t *Turn) Submit(ctx context.Context, cmd Command, now time.Time) (Outcome,
 	// These mean the same thing in either phase, and none of them touches the
 	// card.
 	switch cmd.Kind {
-	case CmdEmpty, CmdReview, CmdAhead, CmdCram, CmdLeeches:
+	case CmdEmpty, CmdReview, CmdAhead, CmdCram, CmdLeeches, CmdMisses:
 		out.What = OutNothing
 		t.asked = now
 		return out, nil

@@ -9,6 +9,7 @@ package review
 import (
 	"context"
 	"fmt"
+	"math/rand/v2"
 	"strconv"
 	"strings"
 	"time"
@@ -43,6 +44,10 @@ type Config struct {
 	// within the window, at most this many of them.
 	AheadWindow  time.Duration
 	AheadReviews int
+
+	// MissDays is how many active days a Misses session looks back over:
+	// days with at least one answer, so skipped days do not count.
+	MissDays int
 
 	// NewEvery places one new item every nth card, so a backlog of reviews does
 	// not have to be cleared before anything new appears.
@@ -86,7 +91,17 @@ const (
 	// Leeches asks only the items forgotten srs.LeechLapses times or more,
 	// whenever they are due, and introduces nothing.
 	Leeches
+
+	// Misses is a quiz on everything answered wrong in the last MissDays
+	// active days, shuffled. It is the one pace that saves nothing: no state
+	// changes and no answer is logged, so it can be run as often as wanted
+	// without moving anything on the ladder. See Pace.Saves.
+	Misses
 )
+
+// Saves reports whether answers at this pace are graded into the schedule and
+// logged. Only a Misses quiz leaves the record alone.
+func (p Pace) Saves() bool { return p != Misses }
 
 // DefaultConfig is a session sized for a daily sitting: a few new characters,
 // a dozen new compounds, and every review that has come due.
@@ -104,6 +119,8 @@ func DefaultConfig() Config {
 		// worth skipping; past it the gaps are what makes recall stick.
 		AheadWindow:  24 * time.Hour,
 		AheadReviews: 30,
+
+		MissDays: 7,
 	}
 }
 
@@ -216,6 +233,21 @@ func (s *Session) waiting(ctx context.Context, now time.Time) ([]store.Card, err
 			return cards, err
 		}
 		return wordsOf(cards), nil
+	case Misses:
+		since, ok, err := s.store.ActiveSince(ctx, s.cfg.MissDays, now.Location())
+		if err != nil || !ok {
+			return nil, err
+		}
+		cards, err := s.store.MissedSince(ctx, since, dueFetchLimit)
+		if err != nil {
+			return nil, err
+		}
+		if s.cfg.WordsOnly {
+			cards = wordsOf(cards)
+		}
+		// Shuffled, so a quiz taken twice is not the same quiz.
+		rand.Shuffle(len(cards), func(i, j int) { cards[i], cards[j] = cards[j], cards[i] })
+		return cards, nil
 	case Ahead:
 		// Soonest first, so what is already due is never crowded out by
 		// what merely could be asked.
@@ -238,7 +270,7 @@ func wordsOf(cards []store.Card) []store.Card {
 // pickNew works out how much of today's budget is left and claims that many
 // items: kanji first, because every compound is gated behind them.
 func (s *Session) pickNew(ctx context.Context, now time.Time) ([]store.Card, error) {
-	if s.cfg.Pace == Leeches {
+	if s.cfg.Pace == Leeches || s.cfg.Pace == Misses {
 		return nil, nil
 	}
 
@@ -352,6 +384,9 @@ type Result struct {
 	// Placed is a probed card answered right on first sight, which skipped
 	// the bottom of the ladder.
 	Placed bool
+
+	// Practice is an answer in a session that saves nothing: After is Before.
+	Practice bool
 }
 
 // Answer grades the current card, persists it, and advances the session.
@@ -379,12 +414,19 @@ func (s *Session) Answer(ctx context.Context, given string, elapsed time.Duratio
 		res.Placed = true
 	}
 
-	if err := s.store.Save(ctx, card.Key, res.After); err != nil {
-		return res, err
-	}
-	logID, err := s.store.LogAnswer(ctx, card.Key, given, correct, res.Before.Level, res.After.Level, now, elapsed)
-	if err != nil {
-		return res, err
+	var logID int64
+	if s.cfg.Pace.Saves() {
+		if err := s.store.Save(ctx, card.Key, res.After); err != nil {
+			return res, err
+		}
+		var err error
+		logID, err = s.store.LogAnswer(ctx, card.Key, given, correct, res.Before.Level, res.After.Level, now, elapsed)
+		if err != nil {
+			return res, err
+		}
+	} else {
+		res.After = res.Before
+		res.Practice = true
 	}
 
 	s.undo = nil
@@ -504,8 +546,10 @@ func (s *Session) Undo(ctx context.Context) (store.Card, error) {
 	if u == nil {
 		return store.Card{}, fmt.Errorf("nothing to undo")
 	}
-	if err := s.store.Unanswer(ctx, u.card.Key, u.logID, u.card.State, !u.card.New); err != nil {
-		return store.Card{}, err
+	if s.cfg.Pace.Saves() {
+		if err := s.store.Unanswer(ctx, u.card.Key, u.logID, u.card.State, !u.card.New); err != nil {
+			return store.Card{}, err
+		}
 	}
 	s.undo = nil
 

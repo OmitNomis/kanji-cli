@@ -257,6 +257,15 @@ cards, whenever they are due. And whenever a leech is missed in any session,
 the feedback adds words you already know (familiar or better) that share its
 kanji, to give the reading something to hang on.
 
+### Misses quiz
+
+`kanji -misses` (or `/misses` in the bot) is a quiz on every card you got wrong
+in your last seven *active* days, meaning days you answered anything, so a week
+off does not empty it. The cards come shuffled, a miss comes back later in the
+quiz as usual, and nothing is saved: no level changes, no due times move, no
+answer is logged. Take it as often as you like before the real reviews come
+round. `-misses -words` (or `/misses words`) leaves the kanji out.
+
 ## Typing the answer
 
 Romaji and kana both work, and you need no IME:
@@ -326,8 +335,9 @@ Useful flags:
 | `-gate` | 1 | level a kanji must reach before its compounds appear |
 | `-ahead` | off | also ask what comes due within a day, and spend the whole new-item budget now |
 | `-leeches` | off | review only the leeches, whenever they are due |
+| `-misses` | off | quiz on what you missed in your last 7 active days; saves nothing |
 | `-cram` | off | ignore due times, and spend the whole new-item budget now |
-| `-words` | off | compounds only: kanji reviews wait, no new kanji; works with `-ahead`, `-cram`, `-leeches` |
+| `-words` | off | compounds only: kanji reviews wait, no new kanji; works with `-ahead`, `-cram`, `-leeches`, `-misses` |
 | `-width` | auto | columns to lay out for; measured from the terminal, capped at 100 |
 | `-dict`, `-progress` | | database locations |
 
@@ -420,6 +430,7 @@ copy of the rules to get out of step.
 | `/info 国境` | an entry, the compounds that use it, and your record with it |
 | `/stats` | progress |
 | `/leeches` | what you keep forgetting; `/leeches review` drills it |
+| `/misses` | quiz on your last 7 active days' mistakes, saves nothing; `/misses words` for compounds only |
 | `/stop` | end the session |
 
 Anything not starting with `/` is an answer, and romaji works, so no IME is

@@ -196,6 +196,8 @@ func Banner(c store.Counts, pace review.Pace, words bool) string {
 		label = "⚡ <b>cram</b> · due times ignored"
 	case review.Leeches:
 		label = "🐛 <b>leeches</b> · only what you keep forgetting"
+	case review.Misses:
+		label = "🎯 <b>misses quiz</b> · everything you got wrong in your last 7 review days · nothing is saved"
 	}
 	if words {
 		label += "\n📖 compounds only · kanji wait for the next /review"
@@ -330,6 +332,7 @@ func Help() string {
 		"🔍 /info 国境 — an entry and the compounds that use it",
 		"📊 /stats — progress",
 		"🐛 /leeches — what you keep forgetting, and what you type instead; /leeches review to drill it",
+		"🎯 /misses — quiz on everything you got wrong in your last 7 review days; nothing is saved, so repeat it as often as you like",
 		"📖 /words — compounds only, no kanji cards and no new kanji; /words ahead and /words cram work too",
 		"⏹ /stop — end the session",
 		"",
@@ -417,6 +420,7 @@ func Commands() []BotCommand {
 		{"info", "look up a kanji or word: /info 国境"},
 		{"stats", "progress"},
 		{"leeches", "what you keep forgetting; /leeches review to drill it"},
+		{"misses", "quiz on your recent mistakes; saves nothing"},
 		{"words", "compounds only, no kanji; /words ahead or /words cram"},
 		{"stop", "end the session"},
 		{"help", "what the bot understands"},
@@ -485,6 +489,9 @@ func bar(have, total, cells int) string {
 
 // progression describes what an answer did to an item's schedule, as HTML.
 func progression(res review.Result) string {
+	if res.Practice {
+		return "🎯 practice · progress unchanged"
+	}
 	before := srs.LevelName(res.Before.Level)
 	after := srs.LevelName(res.After.Level)
 	move := after

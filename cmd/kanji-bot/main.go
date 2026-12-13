@@ -343,6 +343,14 @@ func (b *bot) dispatch(ctx context.Context, id int64, text string) error {
 			return err
 		}
 		return b.send(ctx, id, telegram.Leeches(list))
+	case review.CmdMisses:
+		switch cmd.Text {
+		case "":
+			return b.begin(ctx, id, review.Misses, false, now)
+		case "words", "word", "compounds", "w":
+			return b.begin(ctx, id, review.Misses, true, now)
+		}
+		return b.send(ctx, id, "/misses or /misses words")
 	case review.CmdWords:
 		switch cmd.Text {
 		case "", "review":
@@ -414,6 +422,8 @@ func (b *bot) begin(ctx context.Context, id int64, pace review.Pace, words bool,
 			return b.send(ctx, id, "😴 nothing coming due within a day, and nothing new left to introduce.")
 		case review.Leeches:
 			return b.send(ctx, id, telegram.Leeches(nil))
+		case review.Misses:
+			return b.send(ctx, id, "🎯 no misses in your last 7 review days. nothing to quiz.")
 		}
 		nextDue, hasNext, err := b.store.NextDue(ctx, now)
 		if err != nil {

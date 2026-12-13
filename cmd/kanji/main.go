@@ -26,6 +26,8 @@ Usage:
   kanji [flags]           start a review session
   kanji stats             show progress without reviewing
   kanji leeches           list what you keep forgetting, and what you type instead
+  kanji -misses           quiz on what you got wrong in your last 7 active days;
+                          nothing is saved, so it never moves a card
   kanji info <kanji|word> look up an entry and the compounds that use it
   kanji jlpt [N5..N1|off] show or set a JLPT target: teach that level's kanji
                           first, easiest level first (the bot follows it too)
@@ -61,6 +63,7 @@ type options struct {
 	cram     bool
 	ahead    bool
 	leeches  bool
+	misses   bool
 	words    bool
 
 	width int
@@ -80,7 +83,8 @@ func run(args []string) error {
 	fs.IntVar(&o.gate, "gate", 1, "level a kanji must reach before its compounds are introduced")
 	fs.BoolVar(&o.ahead, "ahead", false, "review what comes due in the next day as well, and take the whole new-item budget this session")
 	fs.BoolVar(&o.leeches, "leeches", false, "review only the leeches, the items forgotten too often, whenever they are due")
-	fs.BoolVar(&o.words, "words", false, "compounds only: leave kanji reviews for later and introduce no new kanji (works with -ahead, -cram and -leeches)")
+	fs.BoolVar(&o.misses, "misses", false, "quiz on everything answered wrong in the last 7 active days; saves nothing, so it never moves a card")
+	fs.BoolVar(&o.words, "words", false, "compounds only: leave kanji reviews for later and introduce no new kanji (works with -ahead, -cram, -leeches and -misses)")
 	fs.BoolVar(&o.cram, "cram", false, "ignore due times: ask everything in the queue now, and take the whole new-item budget this session")
 	fs.IntVar(&o.width, "width", 0, "columns to lay out for (0 measures the terminal)")
 	fs.BoolVar(&o.color, "color", false, "force colour even when output is redirected")
@@ -172,6 +176,10 @@ func (a *app) review(ctx context.Context) error {
 		return a.nothingDue(ctx, now)
 	}
 	a.out.Help()
+	if cfg.Pace == review.Misses {
+		a.out.Line("misses quiz: %d cards you got wrong in your last %d active days. nothing is saved.", sess.Total(), cfg.MissDays)
+		a.out.Blank()
+	}
 
 	err = a.loop(ctx, sess)
 	if err != nil && !errors.Is(err, errQuit) {
@@ -431,6 +439,8 @@ func (a *app) nothingDue(ctx context.Context, now time.Time) error {
 	}
 	a.out.Blank()
 	switch {
+	case a.opts.misses:
+		a.out.Line("no misses in the last %d active days: nothing to quiz.", review.DefaultConfig().MissDays)
 	case a.opts.leeches:
 		a.out.Line("no leeches: nothing has been forgotten %d times.", srs.LeechLapses)
 	case a.opts.ahead && !a.opts.cram:
@@ -482,6 +492,8 @@ func (a *app) config() (review.Config, error) {
 	cfg.Selection.GateLevel = a.opts.gate
 	cfg.WordsOnly = a.opts.words
 	switch {
+	case a.opts.misses:
+		cfg.Pace = review.Misses
 	case a.opts.leeches:
 		cfg.Pace = review.Leeches
 	case a.opts.cram:

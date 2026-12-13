@@ -455,6 +455,9 @@ func firstOf(s []string) string {
 
 // progression describes what an answer did to an item's schedule.
 func progression(res review.Result) string {
+	if res.Practice {
+		return "practice · progress unchanged"
+	}
 	before := srs.LevelName(res.Before.Level)
 	after := srs.LevelName(res.After.Level)
 	move := after
