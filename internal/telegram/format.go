@@ -333,6 +333,7 @@ func Help() string {
 		"📊 /stats — progress",
 		"🐛 /leeches — what you keep forgetting, and what you type instead; /leeches review to drill it",
 		"🎯 /misses — quiz on everything you got wrong in your last 7 review days; nothing is saved, so repeat it as often as you like",
+		"🧹 /spread — back from a break? keep a few overdue cards due now and deal the rest out over the next days (about 60 a day; /spread 20 for 20 days). shows the plan first; /spread yes does it",
 		"📖 /words — compounds only, no kanji cards and no new kanji; /words ahead and /words cram work too",
 		"⏹ /stop — end the session",
 		"",
@@ -421,10 +422,37 @@ func Commands() []BotCommand {
 		{"stats", "progress"},
 		{"leeches", "what you keep forgetting; /leeches review to drill it"},
 		{"misses", "quiz on your recent mistakes; saves nothing"},
+		{"spread", "deal a backlog out over the next days; /spread yes"},
 		{"words", "compounds only, no kanji; /words ahead or /words cram"},
 		{"stop", "end the session"},
 		{"help", "what the bot understands"},
 	}
+}
+
+// SpreadPlan shows what /spread would do and how to make it happen.
+func SpreadPlan(due int, p store.SpreadPlan, days int) string {
+	again := "/spread yes"
+	if days > 0 {
+		again = fmt.Sprintf("/spread %d yes", days)
+	}
+	return strings.Join([]string{
+		fmt.Sprintf("🧹 <b>%s reviews due</b>", ui.Count(due)),
+		"",
+		fmt.Sprintf("keep %d due now, the weakest. spread %s %s, up to %d a day from 08:00, weakest levels first.",
+			len(p.Keep), ui.Count(len(p.Moves)), store.SpreadSpan(p), p.PerDay),
+		"levels and streaks stay as they are; only due times move, and a backup is made first.",
+		"",
+		"send " + again + " to do it.",
+	}, "\n")
+}
+
+// Spread reports a spread that happened.
+func Spread(moved, skipped int) string {
+	msg := fmt.Sprintf("🧹 moved %s. backup made. /review for the ones still due.", ui.Count(moved))
+	if skipped > 0 {
+		msg += fmt.Sprintf(" %d were answered in between and kept their new time.", skipped)
+	}
+	return msg
 }
 
 // NoSession is the answer to an answer with nothing to answer.

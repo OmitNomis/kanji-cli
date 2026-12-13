@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -28,6 +29,10 @@ Usage:
   kanji leeches           list what you keep forgetting, and what you type instead
   kanji -misses           quiz on what you got wrong in your last 7 active days;
                           nothing is saved, so it never moves a card
+  kanji spread [days]     after a break: keep a few of the overdue cards due
+                          now and deal the rest out over the next days
+                          (about 60 a day unless days is given); asks first
+                          and backs up, and only due times move
   kanji info <kanji|word> look up an entry and the compounds that use it
   kanji jlpt [N5..N1|off] show or set a JLPT target: teach that level's kanji
                           first, easiest level first (the bot follows it too)
@@ -99,8 +104,20 @@ func run(args []string) error {
 		command = args[0]
 		args = args[1:]
 	}
-	if err := fs.Parse(args); err != nil {
-		return err
+	// Flags may come before or after the subcommand's own arguments, so
+	// `kanji spread 20 -progress copy.db` means the same as putting -progress
+	// first. The standard flag package stops at the first non-flag, so parse
+	// again after each one.
+	var rest []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return err
+		}
+		if fs.NArg() == 0 {
+			break
+		}
+		rest = append(rest, fs.Arg(0))
+		args = fs.Args()[1:]
 	}
 
 	ctx := context.Background()
@@ -131,14 +148,16 @@ func run(args []string) error {
 		return app.stats(ctx)
 	case "leeches":
 		return app.leeches(ctx)
+	case "spread":
+		return app.spread(ctx, rest)
 	case "info":
-		return app.info(ctx, strings.Join(fs.Args(), ""))
+		return app.info(ctx, strings.Join(rest, ""))
 	case "jlpt":
-		return app.jlpt(ctx, fs.Args())
+		return app.jlpt(ctx, rest)
 	case "version":
 		return app.version(ctx)
 	default:
-		return fmt.Errorf("unknown command %q (try review, stats, leeches, info, jlpt or version)", command)
+		return fmt.Errorf("unknown command %q (try review, stats, leeches, spread, info, jlpt or version)", command)
 	}
 }
 
@@ -323,6 +342,62 @@ func (a *app) leeches(ctx context.Context) error {
 		return err
 	}
 	a.out.Leeches(list)
+	return nil
+}
+
+// spread flattens a backlog: a few cards stay due, the rest are dealt out
+// over the coming days. It shows the plan and asks before it moves anything.
+func (a *app) spread(ctx context.Context, args []string) error {
+	days := 0
+	if len(args) > 0 {
+		n, err := strconv.Atoi(args[0])
+		if err != nil || n < 1 || n > 365 {
+			return fmt.Errorf("spread takes a number of days, 1 to 365, not %q", args[0])
+		}
+		days = n
+	}
+
+	now := time.Now()
+	backlog, err := a.store.Backlog(ctx, now)
+	if err != nil {
+		return err
+	}
+	plan := store.PlanSpread(backlog, now, days)
+	if len(plan.Moves) == 0 {
+		a.out.Line("%s due now. nothing to spread.", ui.Count(len(backlog)))
+		return nil
+	}
+
+	a.out.Line("%s reviews due.", ui.Count(len(backlog)))
+	a.out.Line("keep %d due now, the weakest. spread %s %s, up to %d a day from 08:00.",
+		len(plan.Keep), ui.Count(len(plan.Moves)), store.SpreadSpan(plan), plan.PerDay)
+	a.out.Line("weakest levels come first each day. levels and streaks stay as they are; only due times move.")
+	a.out.Ask("spread them? [y/N]")
+	if !a.in.Scan() {
+		return nil
+	}
+	if !a.echoes {
+		a.out.Blank()
+	}
+	switch strings.ToLower(strings.TrimSpace(a.in.Text())) {
+	case "y", "yes":
+	default:
+		a.out.Line("nothing moved.")
+		return nil
+	}
+
+	path, err := a.store.BackupProgress(ctx, now, "spread")
+	if err != nil {
+		return err
+	}
+	moved, err := a.store.ApplySpread(ctx, plan.Moves)
+	if err != nil {
+		return err
+	}
+	a.out.Line("moved %s. backup: %s", ui.Count(moved), path)
+	if skipped := len(plan.Moves) - moved; skipped > 0 {
+		a.out.Line("%d were answered while you read this and kept their new time.", skipped)
+	}
 	return nil
 }
 

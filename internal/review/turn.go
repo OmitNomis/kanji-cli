@@ -38,6 +38,11 @@ const (
 	// "words" it leaves the kanji out. The front-end acts on it.
 	CmdMisses
 
+	// CmdSpread deals a backlog out over the coming days. Its text is the
+	// optional day count and "yes"; without "yes" it only shows the plan. The
+	// front-end acts on it, and only outside a session.
+	CmdSpread
+
 	// CmdWords opens a session of compounds only. Its text names the pace:
 	// empty for an ordinary session, or "ahead" or "cram".
 	CmdWords
@@ -112,6 +117,8 @@ func ParseCommand(line, prefix string) Command {
 		return Command{Kind: CmdLeeches, Text: strings.TrimSpace(arg)}
 	case "misses", "miss", "mistakes", "quiz":
 		return Command{Kind: CmdMisses, Text: strings.ToLower(strings.TrimSpace(arg))}
+	case "spread", "flatten":
+		return Command{Kind: CmdSpread, Text: strings.ToLower(strings.TrimSpace(arg))}
 	case "words", "word", "compounds", "w":
 		return Command{Kind: CmdWords, Text: strings.ToLower(strings.TrimSpace(arg))}
 	default:
@@ -233,7 +240,7 @@ func (t *Turn) Submit(ctx context.Context, cmd Command, now time.Time) (Outcome,
 	// These mean the same thing in either phase, and none of them touches the
 	// card.
 	switch cmd.Kind {
-	case CmdEmpty, CmdReview, CmdAhead, CmdCram, CmdLeeches, CmdMisses:
+	case CmdEmpty, CmdReview, CmdAhead, CmdCram, CmdLeeches, CmdMisses, CmdSpread:
 		out.What = OutNothing
 		t.asked = now
 		return out, nil

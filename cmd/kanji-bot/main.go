@@ -16,6 +16,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"github.com/OmitNomis/cli-kanji/internal/srs"
 	"github.com/OmitNomis/cli-kanji/internal/store"
 	"github.com/OmitNomis/cli-kanji/internal/telegram"
+	"github.com/OmitNomis/cli-kanji/internal/ui"
 )
 
 // Configuration that must not appear in a process listing comes from the
@@ -351,6 +353,8 @@ func (b *bot) dispatch(ctx context.Context, id int64, text string) error {
 			return b.begin(ctx, id, review.Misses, true, now)
 		}
 		return b.send(ctx, id, "/misses or /misses words")
+	case review.CmdSpread:
+		return b.spread(ctx, id, cmd.Text, now)
 	case review.CmdWords:
 		switch cmd.Text {
 		case "", "review":
@@ -389,6 +393,47 @@ func (b *bot) dispatch(ctx context.Context, id int64, text string) error {
 
 	c.seen = now
 	return b.submit(ctx, id, c, cmd, now)
+}
+
+// spread shows the plan for a backlog, or with "yes" carries it out. It waits
+// for an open session to end: that session's cards are already in hand.
+func (b *bot) spread(ctx context.Context, id int64, text string, now time.Time) error {
+	if b.chats[id] != nil {
+		return b.send(ctx, id, "finish the session first, or /stop it. then /spread.")
+	}
+	days, yes := 0, false
+	for _, f := range strings.Fields(text) {
+		switch f {
+		case "yes", "y", "go", "ok":
+			yes = true
+			continue
+		}
+		n, err := strconv.Atoi(f)
+		if err != nil || n < 1 || n > 365 {
+			return b.send(ctx, id, "/spread, /spread 20 (days), then the same with yes")
+		}
+		days = n
+	}
+
+	backlog, err := b.store.Backlog(ctx, now)
+	if err != nil {
+		return err
+	}
+	plan := store.PlanSpread(backlog, now, days)
+	if len(plan.Moves) == 0 {
+		return b.send(ctx, id, fmt.Sprintf("🧹 %s due now. nothing to spread.", ui.Count(len(backlog))))
+	}
+	if !yes {
+		return b.send(ctx, id, telegram.SpreadPlan(len(backlog), plan, days))
+	}
+	if _, err := b.store.BackupProgress(ctx, now, "spread"); err != nil {
+		return err
+	}
+	moved, err := b.store.ApplySpread(ctx, plan.Moves)
+	if err != nil {
+		return err
+	}
+	return b.send(ctx, id, telegram.Spread(moved, len(plan.Moves)-moved))
 }
 
 // begin opens a session, or re-asks the current card when one is already open.

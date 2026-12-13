@@ -266,6 +266,21 @@ quiz as usual, and nothing is saved: no level changes, no due times move, no
 answer is logged. Take it as often as you like before the real reviews come
 round. `-misses -words` (or `/misses words`) leaves the kanji out.
 
+### Back from a break
+
+Skip a week and everything that came due is due at once. `kanji spread` (or
+`/spread` in the bot) keeps the three weakest, most overdue cards due now and
+deals the rest out over the next days, about 60 a day, or over a set number of
+days with `kanji spread 20` (`/spread 20`). The cards are dealt round-robin in
+order of level, weakest first, so every day gets the same mix and starts with
+its weakest cards; within a day they come in from 08:00 a few minutes apart,
+like ordinary reviews.
+
+It shows the plan and asks first (the bot wants `/spread yes`), backs up the
+progress database next to itself, and moves nothing but due times: levels,
+streaks and the answer log stay as they were, so nothing is counted wrong. A
+card answered between the plan and the move keeps the time its answer gave it.
+
 ## Typing the answer
 
 Romaji and kana both work, and you need no IME:
@@ -310,6 +325,7 @@ quitting — or losing power — costs nothing but the summary.
 kanji                      review
 kanji stats                progress without reviewing
 kanji leeches              what you keep forgetting, and what you type instead
+kanji spread [days]        deal a backlog out over the next days (see Back from a break)
 kanji info 国境            an entry, and the compounds that use it
 kanji jlpt N2              teach the N2 kanji first (see Studying for the JLPT)
 kanji version              which dictionary build is installed
@@ -431,6 +447,7 @@ copy of the rules to get out of step.
 | `/stats` | progress |
 | `/leeches` | what you keep forgetting; `/leeches review` drills it |
 | `/misses` | quiz on your last 7 active days' mistakes, saves nothing; `/misses words` for compounds only |
+| `/spread` | deal a backlog out over the next days; shows the plan, `/spread yes` does it, `/spread 20` for 20 days |
 | `/stop` | end the session |
 
 Anything not starting with `/` is an answer, and romaji works, so no IME is
