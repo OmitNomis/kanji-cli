@@ -187,7 +187,7 @@ func NoEntry(target string) string {
 }
 
 // Banner opens a session with where the queue stands.
-func Banner(c store.Counts, pace review.Pace, words bool) string {
+func Banner(c store.Counts, pace review.Pace, words bool, deck string) string {
 	label := "🎴 <b>review</b>"
 	switch pace {
 	case review.Ahead:
@@ -199,7 +199,10 @@ func Banner(c store.Counts, pace review.Pace, words bool) string {
 	case review.Misses:
 		label = "🎯 <b>misses quiz</b> · everything you got wrong in your last 7 review days · nothing is saved"
 	}
-	if words {
+	switch {
+	case deck != "":
+		label += "\n💼 " + Escape(deck) + " words only · whole words, no kanji gate"
+	case words:
 		label += "\n📖 compounds only · kanji wait for the next /review"
 	}
 	return fmt.Sprintf("%s\n🔔 %s due · 📚 %s in progress · 🔥 %s burned",
@@ -251,6 +254,10 @@ func Stats(c store.Counts, week store.Activity, in store.Insights, nextDue time.
 	if c.JLPTTarget != "" {
 		fmt.Fprintf(&b, "\n🎯 %s list <code>%s</code> %s / %s", c.JLPTTarget,
 			bar(c.TargetKanjiInProgress, c.TargetKanji, 10), ui.Count(c.TargetKanjiInProgress), ui.Count(c.TargetKanji))
+	}
+	for _, d := range c.Decks {
+		fmt.Fprintf(&b, "\n💼 %s deck <code>%s</code> %s / %s", d.Name,
+			bar(d.InProgress, d.Words, 10), ui.Count(d.InProgress), ui.Count(d.Words))
 	}
 	fmt.Fprintf(&b, "\n📖 words <code>%s</code> %s / %s",
 		bar(c.WordsInProgress, c.DictWordItems, 10), ui.Count(c.WordsInProgress), ui.Count(c.DictWordItems))
@@ -335,6 +342,7 @@ func Help() string {
 		"🎯 /misses — quiz on everything you got wrong in your last 7 review days; nothing is saved, so repeat it as often as you like",
 		"🧹 /spread — back from a break? keep a few overdue cards due now and deal the rest out over the next days (about 60 a day; /spread 20 for 20 days). shows the plan first; /spread yes does it",
 		"📖 /words — compounds only, no kanji cards and no new kanji; /words ahead and /words cram work too",
+		"💼 /work — the work deck: job-listing and workplace words, whole words whether or not you know the kanji; /work ahead, /work cram and /work misses work too",
 		"⏹ /stop — end the session",
 		"",
 		"In /ahead and /cram, new cards come without their reading. Read one right and it skips straight to known, back in a week, and the next new card takes its place.",
@@ -424,6 +432,7 @@ func Commands() []BotCommand {
 		{"misses", "quiz on your recent mistakes; saves nothing"},
 		{"spread", "deal a backlog out over the next days; /spread yes"},
 		{"words", "compounds only, no kanji; /words ahead or /words cram"},
+		{"work", "job and workplace words; /work ahead, /work cram"},
 		{"stop", "end the session"},
 		{"help", "what the bot understands"},
 	}

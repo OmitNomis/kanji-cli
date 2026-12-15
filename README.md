@@ -240,6 +240,39 @@ kanji -ahead -words             # the same without waiting for due times
 kanji -cram -words              # every compound in the queue
 ```
 
+### Work words
+
+`-work` is a compounds-only session limited to a deck: the vocabulary of job
+listings and of work itself, about 5,000 words in teaching order. They come as
+whole words, with no kanji gate and no frequency tier, so 実装, 要件定義, 押下
+and 冪等 are there from day one even though JMdict does not count them as
+common. A reader who knows these by ear and by context mostly needs to see
+them, so `-ahead -work` is the way in: new words arrive as probes, and the
+ones read right on first sight go straight to familiar.
+
+```sh
+kanji -work                     # today's work-word reviews and new ones
+kanji -ahead -work              # the same without waiting, new words as probes
+kanji -cram -work               # every work word in the queue
+kanji -misses -work             # a quiz on recent work-word mistakes
+```
+
+The deck has a daily budget of its own, `-new-work` (20), counted apart from
+`-new-words`: a word met in a work session does not use up the ordinary day's
+compounds, or the other way round. Work words already in progress come round
+in ordinary sessions too, so nothing waits on you choosing the mode.
+
+The list is `internal/importer/decks/work.txt`, built from about 6,000 job
+listings plus hand-picked words for specs, meetings, attendance, contracts
+and incidents. It has four sections: `posts` (in 100 or more of the
+listings), `work` (the hand-picked ones), `posts-tail` (30 to 99 listings)
+and `rare` (seen now and then). A line is a spelling, optionally a tab and
+the reading that picks one JMdict entry. A line with a third field, a gloss,
+describes a word JMdict lacks (切り分け, 三六協定), with its readings
+comma-separated. `kanjidata -decks -out <dict.db>` writes a changed list
+into an existing dictionary in place, without a rebuild. It adds the cards
+the deck needs and touches nothing else, so progress is safe.
+
 ### Leeches
 
 A card forgotten eight times is a *leech*: it keeps dropping back down the
@@ -354,6 +387,8 @@ Useful flags:
 | `-misses` | off | quiz on what you missed in your last 7 active days; saves nothing |
 | `-cram` | off | ignore due times, and spend the whole new-item budget now |
 | `-words` | off | compounds only: kanji reviews wait, no new kanji; works with `-ahead`, `-cram`, `-leeches`, `-misses` |
+| `-work` | off | the work deck only: job-listing and workplace words, no kanji gate; works with `-ahead`, `-cram`, `-leeches`, `-misses` |
+| `-new-work` | 20 | new work words per day, apart from `-new-words` |
 | `-width` | auto | columns to lay out for; measured from the terminal, capped at 100 |
 | `-dict`, `-progress` | | database locations |
 
@@ -383,6 +418,7 @@ unlocked compound out of 24,275 candidates takes **under a millisecond**.
 bin/kanjidata -refresh          # re-download and rebuild
 bin/kanjidata -tier 0           # make every JMdict compound reviewable
 bin/kanjidata -out /tmp/dict.db # somewhere else
+bin/kanjidata -decks -out data/dict.db  # rewrite only the decks, in place
 ```
 
 The build writes to a temporary file and renames on success, so an interrupted
@@ -440,6 +476,7 @@ copy of the rules to get out of step.
 | `/ahead` | a normal-sized session that does not wait for due times |
 | `/cram` | ignore due times and work through the queue now |
 | `/words` | compounds only, no kanji; `/words ahead` and `/words cram` too |
+| `/work` | work words only (see Work words); `/work ahead`, `/work cram` and `/work misses` too |
 | `/reveal` | show the reading, graded as wrong |
 | `/skip` | skip without grading |
 | `/undo` | take back a wrong answer, until the next card is answered |

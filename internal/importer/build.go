@@ -132,6 +132,9 @@ func (b *builder) run(ctx context.Context) error {
 	if err := b.buildKanjiItems(ctx); err != nil {
 		return err
 	}
+	if err := b.applyDecks(ctx); err != nil {
+		return err
+	}
 	return b.finish(ctx)
 }
 
@@ -308,12 +311,17 @@ func (b *builder) importWords(ctx context.Context) error {
 // wordMaxGrade scores how advanced a word's characters are: the highest school
 // grade among them, or nonJoyoGrade if any character is off the joyo list.
 func (b *builder) wordMaxGrade(runes []rune) int {
+	return maxGradeOf(b.grades, runes)
+}
+
+// maxGradeOf is wordMaxGrade over any grade table.
+func maxGradeOf(grades map[rune]int, runes []rune) int {
 	if len(runes) == 0 {
 		return nonJoyoGrade
 	}
 	max := 0
 	for _, r := range runes {
-		g, ok := b.grades[r]
+		g, ok := grades[r]
 		// Grade 8 is the middle-school joyo block and sorts above grade 6;
 		// 9 and 10 are jinmeiyo, which is not joyo.
 		if !ok || !((g >= 1 && g <= 6) || g == 8) {
@@ -348,7 +356,7 @@ func (b *builder) insertWordItems(ctx context.Context, ins *sql.Stmt, words []Wo
 		}
 
 		runes := KanjiRunes(w.Surface)
-		inserted, err := b.insertWordItem(ctx, ins, w, len(runes), b.wordMaxGrade(runes))
+		inserted, err := insertWordItem(ctx, ins, w, len(runes), b.wordMaxGrade(runes))
 		if err != nil {
 			return err
 		}
@@ -359,7 +367,12 @@ func (b *builder) insertWordItems(ctx context.Context, ins *sql.Stmt, words []Wo
 	return nil
 }
 
-func (b *builder) insertWordItem(ctx context.Context, ins *sql.Stmt, w Word, kanjiCount, maxGrade int) (bool, error) {
+func insertWordItem(ctx context.Context, ins *sql.Stmt, w Word, kanjiCount, maxGrade int) (bool, error) {
+	return insertItem(ctx, ins, wordKey(w.Seq), w.Seq, w, kanjiCount, maxGrade)
+}
+
+// insertItem writes a word's review item under the given key and ref_id.
+func insertItem(ctx context.Context, ins *sql.Stmt, key string, refID int64, w Word, kanjiCount, maxGrade int) (bool, error) {
 	answers := w.Readings
 	normalized := normalizeAll(answers)
 	if len(normalized) == 0 {
@@ -383,13 +396,13 @@ func (b *builder) insertWordItem(ctx context.Context, ins *sql.Stmt, w Word, kan
 	sortKey := w.FreqRank*1000 + maxGrade*10 + min(kanjiCount, 9)
 
 	_, err := ins.ExecContext(ctx,
-		wordKey(w.Seq), "word", w.Seq, w.Surface,
+		key, "word", refID, w.Surface,
 		strings.Join(answers, "\n"), strings.Join(normalized, "\n"),
 		hint, gloss,
 		0, maxGrade, kanjiCount, w.Common, sortKey,
 	)
 	if err != nil {
-		return false, fmt.Errorf("insert item for word %d (%s): %w", w.Seq, w.Surface, err)
+		return false, fmt.Errorf("insert item %s (%s): %w", key, w.Surface, err)
 	}
 	return true, nil
 }
@@ -462,6 +475,22 @@ func kanjiHint(k Kanji) string {
 		parts = append(parts, strings.Join(k.Kun, "・"))
 	}
 	return strings.Join(parts, "  ")
+}
+
+// applyDecks adds the built-in decks once every item they could name exists.
+func (b *builder) applyDecks(ctx context.Context) error {
+	decks, err := BuiltinDecks()
+	if err != nil {
+		return err
+	}
+	st, err := ApplyDecks(ctx, b.st.DB(), decks, b.logf)
+	if err != nil {
+		return err
+	}
+	if len(st.Unresolved) > 0 {
+		b.logf("decks: %d spellings found nowhere: %s", len(st.Unresolved), strings.Join(st.Unresolved, " "))
+	}
+	return nil
 }
 
 func (b *builder) finish(ctx context.Context) error {

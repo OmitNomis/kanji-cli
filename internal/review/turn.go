@@ -46,6 +46,10 @@ const (
 	// CmdWords opens a session of compounds only. Its text names the pace:
 	// empty for an ordinary session, or "ahead" or "cram".
 	CmdWords
+
+	// CmdWork opens a session of the work deck only. Its text names the pace
+	// like CmdWords, and may also be "misses".
+	CmdWork
 )
 
 // Command is a classified line: a kind, and the text that goes with it.
@@ -121,6 +125,8 @@ func ParseCommand(line, prefix string) Command {
 		return Command{Kind: CmdSpread, Text: strings.ToLower(strings.TrimSpace(arg))}
 	case "words", "word", "compounds", "w":
 		return Command{Kind: CmdWords, Text: strings.ToLower(strings.TrimSpace(arg))}
+	case "work", "job", "biz":
+		return Command{Kind: CmdWork, Text: strings.ToLower(strings.TrimSpace(arg))}
 	default:
 		return Command{Kind: CmdHelp}
 	}

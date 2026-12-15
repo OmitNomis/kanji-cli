@@ -86,3 +86,16 @@ CREATE INDEX IF NOT EXISTS item_by_ref ON item (kind, ref_id);
 -- Atom this is built for -- long enough to feel like a stall when you hit :i
 -- in the middle of a session.
 CREATE INDEX IF NOT EXISTS item_by_prompt ON item (prompt);
+
+-- Decks: ordered word lists a session can be limited to (kanji -work, /work).
+-- Written by importer.ApplyDecks from the deck files, after every item exists;
+-- a deck word below the build's commonness tier gets an item of its own then.
+CREATE TABLE IF NOT EXISTS deck_item (
+    deck     TEXT    NOT NULL,
+    item_key TEXT    NOT NULL,
+    rank     INTEGER NOT NULL,             -- teaching order within the deck
+    section  TEXT    NOT NULL DEFAULT '',
+    PRIMARY KEY (deck, item_key)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS deck_item_by_rank ON deck_item (deck, rank);
+CREATE INDEX IF NOT EXISTS deck_item_by_key ON deck_item (item_key);

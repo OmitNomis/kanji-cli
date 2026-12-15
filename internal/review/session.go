@@ -29,6 +29,11 @@ type Config struct {
 	NewKanji int
 	NewWords int
 
+	// NewDeck is the daily budget of new words in a deck session (Selection.Deck
+	// set). It is kept apart from NewWords: deck words introduced in a deck
+	// session do not use up the ordinary day's words, and the other way round.
+	NewDeck int
+
 	// MaxCards caps the session. Zero means work through everything due.
 	MaxCards int
 
@@ -110,6 +115,7 @@ func DefaultConfig() Config {
 		Selection:   store.DefaultSelection(),
 		NewKanji:    5,
 		NewWords:    15,
+		NewDeck:     20,
 		MaxCards:    0,
 		NewEvery:    4,
 		RelearnGap:  6,
@@ -191,6 +197,19 @@ func Begin(ctx context.Context, st *store.Store, sched srs.Scheduler, cfg Config
 		cfg.Selection.JLPTFloor = store.JLPTFloor(target)
 	}
 
+	// A deck session is a compounds-only session limited to the deck, so
+	// everything WordsOnly does applies to it as well.
+	if deck := cfg.Selection.Deck; deck != "" {
+		ok, err := st.HasDeck(ctx, deck)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, fmt.Errorf("this dictionary has no %q deck: add it with `kanjidata -decks -out <dict.db>`", deck)
+		}
+		cfg.WordsOnly = true
+	}
+
 	s := &Session{
 		store:     st,
 		sched:     sched,
@@ -223,6 +242,14 @@ func (s *Session) waiting(ctx context.Context, now time.Time) ([]store.Card, err
 	if s.cfg.WordsOnly {
 		due, scheduled = s.store.DueWords, s.store.ScheduledWords
 	}
+	if deck := s.cfg.Selection.Deck; deck != "" {
+		due = func(ctx context.Context, now time.Time, limit int) ([]store.Card, error) {
+			return s.store.DueIn(ctx, deck, now, limit)
+		}
+		scheduled = func(ctx context.Context, limit int) ([]store.Card, error) {
+			return s.store.ScheduledIn(ctx, deck, limit)
+		}
+	}
 
 	switch s.cfg.Pace {
 	case Cram:
@@ -232,7 +259,7 @@ func (s *Session) waiting(ctx context.Context, now time.Time) ([]store.Card, err
 		if err != nil || !s.cfg.WordsOnly {
 			return cards, err
 		}
-		return wordsOf(cards), nil
+		return s.inDeck(ctx, wordsOf(cards))
 	case Misses:
 		since, ok, err := s.store.ActiveSince(ctx, s.cfg.MissDays, now.Location())
 		if err != nil || !ok {
@@ -243,7 +270,9 @@ func (s *Session) waiting(ctx context.Context, now time.Time) ([]store.Card, err
 			return nil, err
 		}
 		if s.cfg.WordsOnly {
-			cards = wordsOf(cards)
+			if cards, err = s.inDeck(ctx, wordsOf(cards)); err != nil {
+				return nil, err
+			}
 		}
 		// Shuffled, so a quiz taken twice is not the same quiz.
 		rand.Shuffle(len(cards), func(i, j int) { cards[i], cards[j] = cards[j], cards[i] })
@@ -254,6 +283,25 @@ func (s *Session) waiting(ctx context.Context, now time.Time) ([]store.Card, err
 		return due(ctx, now.Add(s.cfg.AheadWindow), s.cfg.AheadReviews)
 	}
 	return due(ctx, now, dueFetchLimit)
+}
+
+// inDeck keeps the cards in the session's deck, or all of them when the
+// session has no deck.
+func (s *Session) inDeck(ctx context.Context, cards []store.Card) ([]store.Card, error) {
+	if s.cfg.Selection.Deck == "" {
+		return cards, nil
+	}
+	keys, err := s.store.DeckKeys(ctx, s.cfg.Selection.Deck)
+	if err != nil {
+		return nil, err
+	}
+	out := cards[:0]
+	for _, c := range cards {
+		if keys[c.Key] {
+			out = append(out, c)
+		}
+	}
+	return out, nil
 }
 
 // wordsOf keeps the compounds and drops the kanji.
@@ -284,6 +332,17 @@ func (s *Session) pickNew(ctx context.Context, now time.Time) ([]store.Card, err
 		if err != nil {
 			return nil, err
 		}
+		// The deck has a budget of its own, so each side counts only its
+		// own words: a deck session its deck's, an ordinary one the rest.
+		deckToday, err := s.store.DeckIntrosSince(ctx, s.cfg.Selection.Deck, startOfDay(now))
+		if err != nil {
+			return nil, err
+		}
+		if s.cfg.Selection.Deck != "" {
+			wordsToday = deckToday
+		} else {
+			wordsToday = max(wordsToday-deckToday, 0)
+		}
 	}
 
 	kanjiBudget := max(s.cfg.NewKanji-kanjiToday, 0)
@@ -291,6 +350,9 @@ func (s *Session) pickNew(ctx context.Context, now time.Time) ([]store.Card, err
 		kanjiBudget = 0
 	}
 	wordBudget := max(s.cfg.NewWords-wordsToday, 0)
+	if s.cfg.Selection.Deck != "" {
+		wordBudget = max(s.cfg.NewDeck-wordsToday, 0)
+	}
 
 	var out []store.Card
 	if kanjiBudget > 0 {
@@ -418,6 +480,11 @@ func (s *Session) Answer(ctx context.Context, given string, elapsed time.Duratio
 	if s.cfg.Pace.Saves() {
 		if err := s.store.Save(ctx, card.Key, res.After); err != nil {
 			return res, err
+		}
+		if deck := s.cfg.Selection.Deck; deck != "" && card.New {
+			if err := s.store.MarkDeckIntro(ctx, card.Key, deck, now); err != nil {
+				return res, err
+			}
 		}
 		var err error
 		logID, err = s.store.LogAnswer(ctx, card.Key, given, correct, res.Before.Level, res.After.Level, now, elapsed)

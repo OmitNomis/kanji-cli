@@ -14,8 +14,10 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 
 	"github.com/OmitNomis/cli-kanji/internal/importer"
+	"github.com/OmitNomis/cli-kanji/internal/store"
 )
 
 func main() {
@@ -25,6 +27,7 @@ func main() {
 	refresh := flag.Bool("refresh", false, "re-download the dictionaries even if they are already present")
 	fetchOnly := flag.Bool("fetch-only", false, "download the dictionaries and stop")
 	quiet := flag.Bool("quiet", false, "only report the final summary")
+	decksOnly := flag.Bool("decks", false, "rewrite the decks (kanji -work) in the existing dictionary at -out and stop; nothing else in it changes")
 
 	flag.Usage = func() {
 		fmt.Fprintf(flag.CommandLine.Output(), `kanjidata builds the cli-kanji dictionary from KANJIDIC2 and JMdict.
@@ -59,7 +62,11 @@ Flags:
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
-	if err := run(ctx, *raw, *out, *tier, *refresh, *fetchOnly, logf); err != nil {
+	work := func() error { return run(ctx, *raw, *out, *tier, *refresh, *fetchOnly, logf) }
+	if *decksOnly {
+		work = func() error { return decks(ctx, *out, logf) }
+	}
+	if err := work(); err != nil {
 		if errors.Is(err, context.Canceled) {
 			fmt.Fprintln(os.Stderr, "kanjidata: interrupted, nothing was changed")
 			os.Exit(130)
@@ -99,4 +106,37 @@ func run(ctx context.Context, raw, out string, tier int, refresh, fetchOnly bool
 	fmt.Printf("  %d review items: %d kanji, %d words at tier %d and above\n",
 		stats.KanjiItems+stats.WordItems, stats.KanjiItems, stats.WordItems, tier)
 	return nil
+}
+
+// decks rewrites the deck tables of a dictionary that is already built, so a
+// new or edited deck reaches a machine without re-importing JMdict. Items the
+// decks need are added; existing ones are reused as they are, so the change
+// is safe to make under someone's progress file.
+func decks(ctx context.Context, path string, logf func(string, ...any)) error {
+	if _, err := os.Stat(path); err != nil {
+		return fmt.Errorf("no dictionary at %s to add decks to: %w", path, err)
+	}
+	st, err := store.OpenDict(ctx, path)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+
+	all, err := importer.BuiltinDecks()
+	if err != nil {
+		return err
+	}
+	stats, err := importer.ApplyDecks(ctx, st.DB(), all, logf)
+	if err != nil {
+		return err
+	}
+	if _, err := st.DB().ExecContext(ctx, `ANALYZE`); err != nil {
+		return fmt.Errorf("analyze: %w", err)
+	}
+	fmt.Printf("decks in %s: %d words, %d new review items (%d not in JMdict), %d single-kanji lines skipped, %d duplicates\n",
+		path, stats.Words, stats.NewItems, stats.Custom, stats.Skipped, stats.Duplicates)
+	if len(stats.Unresolved) > 0 {
+		fmt.Printf("  found nowhere: %s\n", strings.Join(stats.Unresolved, " "))
+	}
+	return st.Close()
 }

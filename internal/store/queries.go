@@ -66,6 +66,10 @@ type Selection struct {
 	// JLPTFloor, when set, introduces only kanji whose old JLPT level is at
 	// least this, the easiest level first. 0 means no JLPT target. See jlpt.go.
 	JLPTFloor int
+
+	// Deck, when set, introduces only that deck's words, in deck order, with
+	// no kanji gate and no tier or grade limit. See deck.go.
+	Deck string
 }
 
 // DefaultSelection teaches the whole joyo list and both common word tiers,
@@ -167,6 +171,9 @@ func (s *Store) NextKanji(ctx context.Context, sel Selection, limit int) ([]Item
 // shown a compound built from a character you have not met, so a new word is
 // always a new combination rather than a new wall.
 func (s *Store) NextWords(ctx context.Context, sel Selection, limit int) ([]Item, error) {
+	if sel.Deck != "" {
+		return s.nextInDeck(ctx, sel.Deck, limit)
+	}
 	if err := s.refreshLearnedKanji(ctx, sel.GateLevel); err != nil {
 		return nil, err
 	}
@@ -288,6 +295,9 @@ func (s *Store) Unanswer(ctx context.Context, key string, logID int64, before sr
 		err = save(ctx, tx, key, before)
 	} else {
 		_, err = tx.ExecContext(ctx, `DELETE FROM review WHERE item_key = ?`, key)
+		if err == nil {
+			_, err = tx.ExecContext(ctx, `DELETE FROM deck_intro WHERE item_key = ?`, key)
+		}
 	}
 	if err != nil {
 		return fmt.Errorf("restore review %s: %w", key, err)
@@ -314,6 +324,9 @@ type Counts struct {
 	JLPTTarget            string
 	TargetKanji           int // kanji the target covers
 	TargetKanjiInProgress int // of those, kanji with any review state
+
+	// Decks is progress through each deck, empty for a dictionary without.
+	Decks []DeckProgress
 }
 
 // inDict limits a query on review to items the dictionary still has.
@@ -369,6 +382,10 @@ func (s *Store) Counts(ctx context.Context, now time.Time) (Counts, error) {
 			AND EXISTS (SELECT 1 FROM review r WHERE r.item_key = i.key)`, floor).Scan(&c.TargetKanjiInProgress); err != nil {
 			return c, fmt.Errorf("count target kanji in progress: %w", err)
 		}
+	}
+
+	if c.Decks, err = s.Decks(ctx); err != nil {
+		return c, err
 	}
 
 	rows, err := s.db.QueryContext(ctx, `SELECT level, count(*) FROM review WHERE `+inDict+` GROUP BY level`)

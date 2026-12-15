@@ -37,3 +37,13 @@ CREATE TABLE IF NOT EXISTS setting (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 ) WITHOUT ROWID;
+
+-- Words a deck session (kanji -work, /work) introduced, so a deck's daily
+-- budget and the ordinary one can be counted apart: many deck words are also
+-- ordinary words, and the review row alone cannot say which session met them.
+CREATE TABLE IF NOT EXISTS deck_intro (
+    item_key TEXT    PRIMARY KEY,
+    deck     TEXT    NOT NULL,
+    at       INTEGER NOT NULL               -- unix seconds
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS deck_intro_by_at ON deck_intro (deck, at);

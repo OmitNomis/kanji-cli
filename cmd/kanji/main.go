@@ -27,6 +27,8 @@ Usage:
   kanji [flags]           start a review session
   kanji stats             show progress without reviewing
   kanji leeches           list what you keep forgetting, and what you type instead
+  kanji -work             work words only: job-listing and workplace vocabulary,
+                          asked as whole words whether or not you know the kanji
   kanji -misses           quiz on what you got wrong in your last 7 active days;
                           nothing is saved, so it never moves a card
   kanji spread [days]     after a break: keep a few of the overdue cards due
@@ -70,6 +72,8 @@ type options struct {
 	leeches  bool
 	misses   bool
 	words    bool
+	work     bool
+	newWork  int
 
 	width int
 	color bool
@@ -90,6 +94,8 @@ func run(args []string) error {
 	fs.BoolVar(&o.leeches, "leeches", false, "review only the leeches, the items forgotten too often, whenever they are due")
 	fs.BoolVar(&o.misses, "misses", false, "quiz on everything answered wrong in the last 7 active days; saves nothing, so it never moves a card")
 	fs.BoolVar(&o.words, "words", false, "compounds only: leave kanji reviews for later and introduce no new kanji (works with -ahead, -cram, -leeches and -misses)")
+	fs.BoolVar(&o.work, "work", false, "work words only: the deck of job-listing and workplace vocabulary, whole words with no kanji gate (works with -ahead, -cram, -leeches and -misses)")
+	fs.IntVar(&o.newWork, "new-work", 20, "new work words to introduce per day, kept apart from -new-words")
 	fs.BoolVar(&o.cram, "cram", false, "ignore due times: ask everything in the queue now, and take the whole new-item budget this session")
 	fs.IntVar(&o.width, "width", 0, "columns to lay out for (0 measures the terminal)")
 	fs.BoolVar(&o.color, "color", false, "force colour even when output is redirected")
@@ -523,6 +529,10 @@ func (a *app) nothingDue(ctx context.Context, now time.Time) error {
 	case a.opts.cram:
 		// Cramming already ignored every due time, so there is nothing to wait
 		// for: an empty queue here means there is nothing left to introduce.
+		if a.opts.work {
+			a.out.Line("nothing left to cram: raise -new-work.")
+			break
+		}
 		a.out.Line("nothing left to cram: raise -new-kanji or -new-words, or widen -grades.")
 	case hasNext:
 		a.out.Line("nothing due. next review in %s.", ui.Duration(nextDue.Sub(now)))
@@ -566,6 +576,10 @@ func (a *app) config() (review.Config, error) {
 	cfg.Selection.WordTier = a.opts.tier
 	cfg.Selection.GateLevel = a.opts.gate
 	cfg.WordsOnly = a.opts.words
+	cfg.NewDeck = a.opts.newWork
+	if a.opts.work {
+		cfg.Selection.Deck = store.WorkDeck
+	}
 	switch {
 	case a.opts.misses:
 		cfg.Pace = review.Misses

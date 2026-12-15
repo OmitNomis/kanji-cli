@@ -81,6 +81,7 @@ type options struct {
 
 	newKanji int
 	newWords int
+	newWork  int
 	maxCards int
 	grades   string
 	tier     int
@@ -101,6 +102,7 @@ func run(args []string) error {
 	fs.StringVar(&o.progress, "progress", store.DefaultProgressPath(), "progress database")
 	fs.IntVar(&o.newKanji, "new-kanji", 5, "new kanji to introduce per day")
 	fs.IntVar(&o.newWords, "new-words", 15, "new compounds to introduce per day")
+	fs.IntVar(&o.newWork, "new-work", 20, "new work words (/work) to introduce per day, kept apart from -new-words")
 	fs.IntVar(&o.maxCards, "max", 0, "stop after this many cards (0 for everything due)")
 	fs.StringVar(&o.grades, "grades", "1-8", "school grades to teach: 1-6 elementary, 8 the rest of the joyo list")
 	fs.IntVar(&o.tier, "tier", 1, "lowest compound frequency tier to review: 2 common, 1 also second tier, 0 all")
@@ -194,6 +196,7 @@ func (o options) config() (review.Config, error) {
 	cfg := review.DefaultConfig()
 	cfg.NewKanji = o.newKanji
 	cfg.NewWords = o.newWords
+	cfg.NewDeck = o.newWork
 	cfg.MaxCards = o.maxCards
 	cfg.Selection.WordTier = o.tier
 	cfg.Selection.GateLevel = o.gate
@@ -217,6 +220,7 @@ type chat struct {
 	turn  *review.Turn
 	pace  review.Pace
 	words bool
+	deck  string
 	seen  time.Time
 }
 
@@ -330,15 +334,15 @@ func (b *bot) dispatch(ctx context.Context, id int64, text string) error {
 	// card in front of it.
 	switch cmd.Kind {
 	case review.CmdReview:
-		return b.begin(ctx, id, review.Normal, false, now)
+		return b.begin(ctx, id, review.Normal, false, "", now)
 	case review.CmdAhead:
-		return b.begin(ctx, id, review.Ahead, false, now)
+		return b.begin(ctx, id, review.Ahead, false, "", now)
 	case review.CmdCram:
-		return b.begin(ctx, id, review.Cram, false, now)
+		return b.begin(ctx, id, review.Cram, false, "", now)
 	case review.CmdLeeches:
 		// A list mid-session costs nothing; the card is still there after.
 		if strings.EqualFold(cmd.Text, "review") {
-			return b.begin(ctx, id, review.Leeches, false, now)
+			return b.begin(ctx, id, review.Leeches, false, "", now)
 		}
 		list, err := b.store.Leeches(ctx)
 		if err != nil {
@@ -348,9 +352,9 @@ func (b *bot) dispatch(ctx context.Context, id int64, text string) error {
 	case review.CmdMisses:
 		switch cmd.Text {
 		case "":
-			return b.begin(ctx, id, review.Misses, false, now)
+			return b.begin(ctx, id, review.Misses, false, "", now)
 		case "words", "word", "compounds", "w":
-			return b.begin(ctx, id, review.Misses, true, now)
+			return b.begin(ctx, id, review.Misses, true, "", now)
 		}
 		return b.send(ctx, id, "/misses or /misses words")
 	case review.CmdSpread:
@@ -358,13 +362,25 @@ func (b *bot) dispatch(ctx context.Context, id int64, text string) error {
 	case review.CmdWords:
 		switch cmd.Text {
 		case "", "review":
-			return b.begin(ctx, id, review.Normal, true, now)
+			return b.begin(ctx, id, review.Normal, true, "", now)
 		case "ahead", "quick", "fast":
-			return b.begin(ctx, id, review.Ahead, true, now)
+			return b.begin(ctx, id, review.Ahead, true, "", now)
 		case "cram", "catchup":
-			return b.begin(ctx, id, review.Cram, true, now)
+			return b.begin(ctx, id, review.Cram, true, "", now)
 		}
 		return b.send(ctx, id, "/words, /words ahead or /words cram")
+	case review.CmdWork:
+		switch cmd.Text {
+		case "", "review":
+			return b.begin(ctx, id, review.Normal, true, store.WorkDeck, now)
+		case "ahead", "quick", "fast":
+			return b.begin(ctx, id, review.Ahead, true, store.WorkDeck, now)
+		case "cram", "catchup":
+			return b.begin(ctx, id, review.Cram, true, store.WorkDeck, now)
+		case "misses", "miss", "quiz":
+			return b.begin(ctx, id, review.Misses, true, store.WorkDeck, now)
+		}
+		return b.send(ctx, id, "/work, /work ahead, /work cram or /work misses")
 	}
 
 	c := b.chats[id]
@@ -437,8 +453,8 @@ func (b *bot) spread(ctx context.Context, id int64, text string, now time.Time) 
 }
 
 // begin opens a session, or re-asks the current card when one is already open.
-func (b *bot) begin(ctx context.Context, id int64, pace review.Pace, words bool, now time.Time) error {
-	if c := b.chats[id]; c != nil && c.pace == pace && c.words == words {
+func (b *bot) begin(ctx context.Context, id int64, pace review.Pace, words bool, deck string, now time.Time) error {
+	if c := b.chats[id]; c != nil && c.pace == pace && c.words == words && c.deck == deck {
 		if _, ok := c.turn.Card(); ok {
 			c.seen = now
 			return b.send(ctx, id, b.prompt(c))
@@ -453,6 +469,7 @@ func (b *bot) begin(ctx context.Context, id int64, pace review.Pace, words bool,
 	cfg := b.cfg
 	cfg.Pace = pace
 	cfg.WordsOnly = words
+	cfg.Selection.Deck = deck
 	sess, err := review.Begin(ctx, b.store, b.sched, cfg, now)
 	if err != nil {
 		return err
@@ -477,9 +494,9 @@ func (b *bot) begin(ctx context.Context, id int64, pace review.Pace, words bool,
 		return b.send(ctx, id, telegram.NothingDue(nextDue, hasNext, now))
 	}
 
-	c := &chat{turn: review.NewTurn(sess, now), pace: pace, words: words, seen: now}
+	c := &chat{turn: review.NewTurn(sess, now), pace: pace, words: words, deck: deck, seen: now}
 	b.chats[id] = c
-	return b.send(ctx, id, telegram.Join(telegram.Banner(counts, pace, words), b.prompt(c)))
+	return b.send(ctx, id, telegram.Join(telegram.Banner(counts, pace, words, deck), b.prompt(c)))
 }
 
 // submit hands one line to the turn and sends what came of it.

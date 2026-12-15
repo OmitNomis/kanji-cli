@@ -374,6 +374,9 @@ func (r *Renderer) Stats(c store.Counts, week store.Activity, in store.Insights,
 	if c.JLPTTarget != "" {
 		r.Line("%-11s%s", c.JLPTTarget+" list", bar(c.TargetKanjiInProgress, c.TargetKanji, 24, r.style))
 	}
+	for _, d := range c.Decks {
+		r.Line("%-11s%s", d.Name+" deck", bar(d.InProgress, d.Words, 24, r.style))
+	}
 	r.Line("compounds  %s", bar(c.WordsInProgress, c.DictWordItems, 24, r.style))
 	r.Blank()
 
